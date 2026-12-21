@@ -123,6 +123,22 @@ def test_prompt_tells_model_native_tools_do_not_exist():
     assert "Reminder: when a tool is needed" in prompt
 
 
+@pytest.mark.parametrize("total", [None, 1200])
+def test_default_interception_keeps_usage_without_adding_it_twice(total):
+    with CursorSDKClient(api_key="crsr_test") as client:
+        sdk = client._sdk_client()
+        usage = SimpleNamespace(input_tokens=1000, cache_read_tokens=800, output_tokens=9, reasoning_tokens=4)
+        runs, _ = _sequence(sdk, [[SimpleNamespace(type="usage", usage=usage),
+                                   _native("kanban_create", {"title": "x"}, status="completed")]])
+        if total:
+            runs[0].usage = SimpleNamespace(**{**vars(usage), "input_tokens": total})
+        reported = _stream(client)[-1].usage
+        assert runs[0].cancelled and reported.prompt_tokens == (total or 1000)
+        assert (reported.initial_prompt_tokens, reported.initial_cached_tokens) == (1000, 800)
+        assert reported.completion_tokens_details.reasoning_tokens == 4
+        assert reported.total_tokens == reported.prompt_tokens + 9
+
+
 def test_native_call_is_intercepted_and_run_cancelled():
     client = CursorSDKClient(api_key="crsr_test")
     sdk = client._sdk_client()

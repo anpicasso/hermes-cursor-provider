@@ -70,7 +70,7 @@ def verify_managed_stream(profile) -> None:
         allow_finish.set()
         chunks = [first, *stream]
         assert "".join(c.choices[0].delta.content or "" for c in chunks if c.choices) == "relay-ok"
-        assert chunks[-1].usage.total_tokens == 0
+        assert all(chunk.usage is None for chunk in chunks)
         assert len(calls) == 1
     finally:
         allow_finish.set()
@@ -130,7 +130,7 @@ def verify_usage_seam(profile) -> None:
     result = SimpleNamespace(
         result="ok", status="FINISHED", model=None,
         usage=SimpleNamespace(input_tokens=723_000, output_tokens=40,
-                              cache_read_tokens=12, cache_write_tokens=0),
+                              cache_read_tokens=12, cache_write_tokens=0, reasoning_tokens=8),
     )
 
     def stream():
@@ -188,6 +188,7 @@ def verify_usage_seam(profile) -> None:
         )
         assert agent.session_prompt_tokens == 723_000, "session billing lost attempts"
         assert agent.session_cache_read_tokens == 12
+        assert agent.session_reasoning_tokens == 8
         assert agent._last_turn_usage["prompt_tokens"] == 242_000, "context used billed total"
         assert agent.context_compressor.seen[-1]["prompt_tokens"] == 242_000
     finally:
@@ -213,7 +214,9 @@ def main() -> None:
         assert profile.env_vars == ("CURSOR_API_KEY",)
         assert profile.build_api_kwargs_extras(
             session_id="session-1", cache_scope_id="scope-1"
-        ) == ({}, {"_cursor_session_scope": "scope-1"})
+        ) == ({}, {"_cursor_session_scope": "session-1"})
+        assert profile.build_api_kwargs_extras(cache_scope_id="scope-1") == ({}, {})
+        assert "json_schema" not in profile.unsupported_response_formats
         assert profile.build_api_kwargs_extras(session_id="session-1") == (
             {}, {"_cursor_session_scope": "session-1"}
         )
@@ -245,10 +248,13 @@ def main() -> None:
             skip_memory=True,
         )
         setattr(agent, "session_id", "offline-session")
+        setattr(agent, "_inherited_cache_scope", "shared-sibling-prefix")
+        setattr(agent, "reasoning_config", {"effort": "high"})
         request = build_api_kwargs(
             agent, [{"role": "user", "content": "hello"}], []
         )
-        assert request.get("_cursor_session_scope")
+        assert request.get("_cursor_session_scope") == "offline-session"
+        assert request.get("reasoning_effort") == "high", request.keys()
         variant_model = "grok-4.7@reasoning_effort=xhigh,fast=true"
         setattr(agent, "model", variant_model)
         variant_request = build_api_kwargs(
@@ -258,7 +264,7 @@ def main() -> None:
         assert variant_request.get("_cursor_session_scope")
         assert profile.build_api_kwargs_extras(
             reasoning_config={"effort": "xhigh"}, session_id="offline-session"
-        ) == ({}, {"_cursor_session_scope": "offline-session"})
+        ) == ({}, {"_cursor_session_scope": "offline-session", "reasoning_effort": "xhigh"})
         assert profile.get_model_context_length("grok-4.7@context=500k") == 500_000
         assert profile.get_model_context_length("grok-4.7") is None
         agent.close()

@@ -71,6 +71,7 @@ class _Transport:
 
     def stream(self, service, method, message):
         assert method == "Send", method
+        self.calls.append((method, dict(message)))
         return self.script(self)
 
     def close(self):
@@ -320,3 +321,52 @@ def test_cleanup_that_blocks_does_not_extend_the_deadline(monkeypatch, cleanup_r
     assert run.cancelled, "the background cancel worker never reached the run"
     assert "cleanup continuing in background" in caplog.text
     assert "abandoning the call" not in caplog.text
+
+@pytest.mark.parametrize("stream", [True, False])
+def test_sdk_system_prefix_and_validated_schema(monkeypatch, tmp_path, cleanup_registry, stream):
+    def script(_):
+        yield _assistant("unvalidated partial")
+        result = _result("ignored")
+        result["result"]["result"]["structuredOutput"] = {"item_id": "á"}
+        yield result
+
+    transport = _Transport(script)
+    _install_real_sdk(monkeypatch, tmp_path, transport)
+    schema = {"type": "object", "properties": {"item_id": {"type": "string"}}}
+    fmt = {"type": "json_schema", "json_schema": {"name": "entry", "schema": schema}}
+    messages = [{"role": "system", "content": [
+        {"type": "text", "text": "stable\n\nidentity", "cache_control": {"type": "ephemeral"}},
+        {"type": "text", "text": "volatile"},
+    ]}, {"role": "user", "content": "question"}]
+    with CursorSDKClient(api_key="crsr_test") as client:
+        options = {"extra_body": {"response_format": fmt}} if stream else {"response_format": fmt}
+        reply = client.chat.completions.create(model="auto", messages=messages, stream=stream, **options)
+        assert (_text(reply) if stream else reply.choices[0].message.content) == '{"item_id":"á"}'
+    wire = dict(transport.calls)
+    system = wire["CreateAgent"]["options"]["systemPrompt"]["replace"]
+    assert system.startswith("stable\n\nidentity") and "Hermes" in system
+    assert "volatile" not in system and "question" not in system
+    sent = wire["Send"]
+    assert sent["options"]["outputSchema"] == schema
+    assert "stable" not in sent["message"]["text"] and "volatile" in sent["message"]["text"]
+    assert transport.methods().count("Send") == 1
+
+
+@pytest.mark.parametrize("code, message, expected", [
+    (None, "Invalid parameters", "cursor_invalid_params"),
+    ("model_not_found", "unknown id", "cursor_invalid_params"),
+    ("structured_output_schema_mismatch", "bad output", "cursor_structured_output"),
+])
+def test_terminal_sdk_failures(monkeypatch, tmp_path, cleanup_registry, code, message, expected):
+    def script(_):
+        result = _result("")
+        result["result"]["result"].update(status="ERROR", errorCode=code, errorMessage=message)
+        yield result
+
+    transport = _Transport(script)
+    _install_real_sdk(monkeypatch, tmp_path, transport)
+    with CursorSDKClient(api_key="crsr_test") as client, pytest.raises(CursorSDKRunError) as error:
+        client.chat.completions.create(model="auto", messages=[])
+    assert error.value.status_code == 400 and error.value.error_code == expected
+    assert client_module.classify_cursor_error(error.value)["retryable"] is False
+    assert transport.methods().count("Send") == 1
