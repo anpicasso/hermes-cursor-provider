@@ -581,11 +581,15 @@ def _system_prefix(messages: list[Any]) -> tuple[str, list[Any]]:
 
 def _system_prompt_denied(exc: Exception) -> bool:
     detail = str(exc).lower()
-    if ("--system-prompt" not in detail or getattr(exc, "is_retryable", False)
+    if (getattr(exc, "is_retryable", False)
             or isinstance(exc, TimeoutError) or getattr(exc, "status_code", None) in {401, 408, 429}):
         return False
+    if "custom system prompt is not enabled for this account" in detail:
+        return True
+    if "--system-prompt" not in detail:
+        return False
     return getattr(exc, "status_code", None) == 403 or any(term in detail for term in (
-        "not enabled", "not available", "not allowed", "not authorized", "permission denied",
+        "unknown option", "not enabled", "not available", "not allowed", "not authorized", "permission denied",
         "not supported", "requires access", "do not have access", "does not have access", "access denied",
     ))
 
@@ -1447,6 +1451,7 @@ class _Bridge:
     workspace: tempfile.TemporaryDirectory[str]
     sdk: Any = None
     lock: threading.Lock = field(default_factory=threading.Lock)
+    system_prompt_denied: set[str] = field(default_factory=set)
 
     def client(self) -> Any:
         with self.lock:
@@ -2414,11 +2419,12 @@ class CursorSDKClient:
         schema = _output_schema(response_format, specs)
         switch = override if override is not None else _flag("HERMES_CURSOR_NATIVE_TOOLS", False)
         native_on = switch and bool(specs) and stream
-        use_system = _flag("HERMES_CURSOR_SYSTEM_PROMPT", True)
         allowed_names = {s["name"] for s in specs}
         home = _home_key()
         bridge = _bridge_for(home)
         account = hashlib.blake2b(self.api_key.encode(), digest_size=16).hexdigest()
+        with bridge.lock:
+            use_system = _flag("HERMES_CURSOR_SYSTEM_PROMPT", False) and account not in bridge.system_prompt_denied
         key = (home, session_scope, account, _model_id(model))
         session = _lease_session(key) if session_scope and schema is None else None
         ephemeral = session is None
@@ -2472,6 +2478,9 @@ class CursorSDKClient:
                             or not _system_prompt_denied(exc)):
                         raise
                     _LOG.info("cursor: system prompt unavailable; using transcript on a fresh agent")
+                    with bridge.lock:
+                        bridge.system_prompt_denied.add(account)
+                    use_system = False
                     session.retire("system_prompt")
                     prefix, request = "", messages
 

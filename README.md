@@ -19,7 +19,11 @@ Cursor's SDK is an agent surface, not a raw chat-completions API. The plugin ret
 
 The plugin keys a conversation by Hermes profile, physical `session_id`, account and model. A sibling's shared `cache_scope_id` is **not** a conversation ID. Requests without a session ID are one-shot. An exact continuation sends only the new transcript and a short reminder. Changes to the history (including images), tool definitions, tool choice, mode or reasoning preference rebuild the agent. This reduces duplicate text, not necessarily the amount Cursor bills.
 
-By default the SDK's `system_prompt` replaces Cursor's instructions with the leading Hermes system prefix and the adapter's fixed protocol. When Hermes supplies separate cache-marked tiers, the first marked text block is the prefix. For a flat system message only the first paragraph moves; the plugin cannot see Hermes' private tier boundary. The remainder, tool schemas, user input and tool results stay out of the SDK system prompt. A changed system message starts a fresh agent. If the account explicitly rejects `--system-prompt` before any work, the plugin retries once on a fresh agent with the full transcript. Set `HERMES_CURSOR_SYSTEM_PROMPT=0` to use that path directly.
+By default Cursor keeps its built-in instructions. The first send includes the full Hermes transcript and tool protocol. A changed system message starts a fresh agent.
+
+**Optional:** Set `HERMES_CURSOR_SYSTEM_PROMPT=1` to replace Cursor's instructions with the leading Hermes system prefix and fixed tool protocol. Only the first cache-marked text block of a split prompt or the first paragraph of a flat prompt moves. Tool schemas, user input and tool results stay in the transcript.
+
+[Cursor gates custom system prompts by account](https://forum.cursor.com/t/175262). If the first send explicitly rejects the feature before any output, tool activity or usage, the plugin retries once on a fresh agent with the full transcript. It skips the option for that API key in the current Hermes profile until process restart.
 
 Tool-free auxiliary calls can pass `response_format={"type":"json_schema","json_schema":{"name":"entry","schema":{"type":"object","properties":{"id":{"type":"string"}}}}}`. The adapter uses SDK `output_schema` on a one-shot agent and returns only the validated object as JSON, even in streaming mode. Other roots, mixed tool calls and `json_object` are unsupported.
 

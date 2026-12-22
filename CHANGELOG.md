@@ -2,7 +2,8 @@
 
 ## 0.7.0
 
-- Require `cursor-sdk>=1.6.1,<2`. Pass the stable Hermes prefix and protocol through `system_prompt` when available, with a guarded transcript fallback. Send tool schemas once per unchanged agent, not once per turn.
+- Require `cursor-sdk>=1.6.1,<2`. Send tool schemas once per unchanged agent, not once per turn.
+- Opt in to Cursor's account-gated `system_prompt` with `HERMES_CURSOR_SYSTEM_PROMPT=1`. On an explicit rejection before progress, retry once with the full transcript and remember the denial per profile and API key for the process lifetime.
 - Isolate sibling sessions by physical session ID. Retire stale agents on changes to text or native tools, reasoning, system context and historical images.
 - Preserve reported usage after interception, separate reasoning from output totals without double counting, and leave missing usage unknown. Keep peak context separate from cumulative cache reads.
 - Honor cancellation during SDK startup and classify terminal parameter errors without retrying or silently switching models.

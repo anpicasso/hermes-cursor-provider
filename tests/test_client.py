@@ -2027,6 +2027,7 @@ def test_budget_retirement_replays_the_full_transcript_in_native_mode(monkeypatc
 
 
 def test_stable_prefix_and_text_contract_follow_session_not_cache_scope(monkeypatch):
+    monkeypatch.setenv("HERMES_CURSOR_SYSTEM_PROMPT", "1")
     with CursorSDKClient(api_key="crsr_test") as client:
         sdk = client._sdk_client()
         messages = [{"role": "system", "content": "stable\n\ncurrent"}, {"role": "user", "content": "first"}]
@@ -2047,24 +2048,30 @@ def test_stable_prefix_and_text_contract_follow_session_not_cache_scope(monkeypa
         messages[0]["content"] = "new identity\n\nupdated"
         create(model="auto", messages=messages + follow * 3, tools=tools, _cursor_session_scope="A")
         assert sdk.agents[-2].closed and sdk.options[-1]["system_prompt"].startswith("new identity")
-        monkeypatch.setenv("HERMES_CURSOR_SYSTEM_PROMPT", "off")
+        monkeypatch.delenv("HERMES_CURSOR_SYSTEM_PROMPT")
         create(model="auto", messages=messages + follow * 4, tools=tools, _cursor_session_scope="A")
         assert "system_prompt" not in sdk.options[-1] and "new identity" in sdk.messages[-1]["text"]
 
 
+@pytest.mark.parametrize("denial", [
+    "[invalid_argument] unknown option '--system-prompt'",
+    "Custom system prompt is not enabled for this account. Contact Cursor support to request access.",
+])
 @pytest.mark.parametrize("progress", [False, True])
-def test_system_denial_only_replays_before_progress(monkeypatch, progress):
+def test_system_denial_only_replays_before_progress(monkeypatch, progress, denial):
+    monkeypatch.setenv("HERMES_CURSOR_SYSTEM_PROMPT", "1")
     with CursorSDKClient(api_key="crsr_test") as client:
         sdk = client._sdk_client()
         def send(agent, message):
             sdk.messages.append(message)
-            if "system_prompt" in sdk.options[-1]:
-                failure = SimpleNamespace(status="ERROR", error_message="--system-prompt is not enabled")
+            if len(sdk.agents) == 1 and "system_prompt" in sdk.options[-1]:
+                failure = SimpleNamespace(status="ERROR", error_message=denial)
                 return ScriptedRun(failure, [_assistant_event("partial")] if progress else [])
             return FakeRun(sdk.result)
         monkeypatch.setattr(FakeAgent, "send", send)
-        stream = client.chat.completions.create(model="auto", stream=True, messages=[
-            {"role": "system", "content": "stable"}, {"role": "user", "content": "question"}])
+        messages = [{"role": "system", "content": "stable"}, {"role": "user", "content": "question"}]
+        create = client.chat.completions.create
+        stream = create(model="auto", stream=True, messages=messages, _cursor_session_scope="A")
         if progress:
             with pytest.raises(client_module.CursorSDKRunError):
                 list(stream)
@@ -2073,6 +2080,14 @@ def test_system_denial_only_replays_before_progress(monkeypatch, progress):
             assert _stream_text(stream) == "hello"
             assert len(sdk.agents) == 2 and sdk.agents[0].closed
             assert "system_prompt" not in sdk.options[1] and "stable" in sdk.messages[1]["text"]
+            follow = [{"role": "assistant", "content": "hello"}, {"role": "user", "content": "more"}]
+            create(model="auto", messages=messages + follow, _cursor_session_scope="A")
+            assert len(sdk.agents) == 2 and "question" not in sdk.messages[-1]["text"]
+        create(model="auto", messages=messages, _cursor_session_scope="B")
+        assert ("system_prompt" in sdk.options[-1]) is progress
+        with CursorSDKClient(api_key="crsr_other") as other:
+            other.chat.completions.create(model="auto", messages=messages)
+            assert "system_prompt" in sdk.options[-1]
 
 
 def test_historical_image_replacement_replays_it_not_the_hash():

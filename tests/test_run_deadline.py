@@ -324,6 +324,8 @@ def test_cleanup_that_blocks_does_not_extend_the_deadline(monkeypatch, cleanup_r
 
 @pytest.mark.parametrize("stream", [True, False])
 def test_sdk_system_prefix_and_validated_schema(monkeypatch, tmp_path, cleanup_registry, stream):
+    monkeypatch.setenv("HERMES_CURSOR_SYSTEM_PROMPT", "1")
+
     def script(_):
         yield _assistant("unvalidated partial")
         result = _result("ignored")
