@@ -76,6 +76,8 @@ def _error(message, **kwargs):
     "code, reason",
     [
         ("cursor_plan_only", FailoverReason.incomplete_response),
+        ("cursor_cancelled", FailoverReason.incomplete_response),
+        ("cursor_structured_output", FailoverReason.format_error),
         ("cursor_invalid_params", FailoverReason.format_error),
     ],
 )

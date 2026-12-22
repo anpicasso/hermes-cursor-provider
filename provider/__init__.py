@@ -54,8 +54,14 @@ class CursorProfile(ProviderProfile):
         reasoning_config: dict | None = None,
         **context: Any,
     ) -> tuple[dict[str, Any], dict[str, Any]]:
-        scope = str(context.get("cache_scope_id") or context.get("session_id") or "").strip()
-        return ({}, {"_cursor_session_scope": scope}) if scope else ({}, {})
+        # Siblings share a cache prefix, never a mutable SDK conversation.
+        scope = str(context.get("session_id") or "").strip()
+        extras = {"_cursor_session_scope": scope} if scope else {}
+        if reasoning_config:
+            effort = "none" if reasoning_config.get("enabled") is False else reasoning_config.get("effort")
+            if effort:
+                extras["reasoning_effort"] = effort
+        return {}, extras
 
 
 profile = CursorProfile(
@@ -79,7 +85,7 @@ profile = CursorProfile(
         for model in _SEED_MODELS
     },
     default_aux_model="auto",
-    unsupported_response_formats=("json_schema", "json_object"),
+    unsupported_response_formats=("json_object",),
     # Constructor kwarg, never a method: the dataclass field default would shadow a
     # same-named method in the generated __init__.
     classify_api_error=classify_cursor_error,

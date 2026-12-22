@@ -1,8 +1,8 @@
 name: cursor-provider
 kind: model-provider
-version: 0.6.0
+version: 0.7.0
 requires_hermes: ">=0.23.1"
 description: Cursor subscription provider using Cursor's official Python SDK.
 author: anpicasso
 python_dependencies:
-  - cursor-sdk>=1.0.32,<2
+  - cursor-sdk>=1.6.1,<2

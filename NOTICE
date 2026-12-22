@@ -2,7 +2,7 @@
 
 ## Cursor SDK
 
-This plugin depends on the separately distributed `cursor-sdk` Python package, currently declared as `cursor-sdk>=1.0.32,<2`. Cursor identifies that package and its bundled SDK bridge as proprietary software. Installation and use are governed by Cursor's SDK license and Terms of Service:
+This plugin depends on the separately distributed `cursor-sdk` Python package, currently declared as `cursor-sdk>=1.6.1,<2`. Cursor identifies that package and its bundled SDK bridge as proprietary software. Installation and use are governed by Cursor's SDK license and Terms of Service:
 
 - <https://cursor.com/docs/sdk/python>
 - <https://cursor.com/terms-of-service>

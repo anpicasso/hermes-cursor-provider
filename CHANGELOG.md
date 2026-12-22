@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.7.0
+
+- Require `cursor-sdk>=1.6.1,<2`. Send tool schemas once per unchanged agent, not once per turn.
+- Opt in to Cursor's account-gated `system_prompt` with `HERMES_CURSOR_SYSTEM_PROMPT=1`. On an explicit rejection before progress, retry once with the full transcript and remember the denial per profile and API key for the process lifetime.
+- Isolate sibling sessions by physical session ID. Retire stale agents on changes to text or native tools, reasoning, system context and historical images.
+- Preserve reported usage after interception, separate reasoning from output totals without double counting, and leave missing usage unknown. Keep peak context separate from cumulative cache reads.
+- Honor cancellation during SDK startup and classify terminal parameter errors without retrying or silently switching models.
+- Map `/reasoning` to exact account-supported levels, respecting explicit variants. Support object-root `json_schema` via SDK `output_schema` for tool-free requests.
+
 ## 0.6.0
 
 - Clarifies that cleanup exceeding the short grace continues in the background; the bounded wait and SDK timeout are unchanged. Verified with six live turns and five session rollovers: all six CloseAgent calls completed and owned bridge processes exited after teardown.
